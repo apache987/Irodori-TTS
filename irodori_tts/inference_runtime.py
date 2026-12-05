@@ -196,6 +196,7 @@ class RuntimeKey:
     codec_precision: str = "fp32"
     codec_deterministic_encode: bool = True
     codec_deterministic_decode: bool = True
+    codec_safe_weights_only: bool = False
     compile_model: bool = False
     compile_dynamic: bool = False
     # Avoid rare long tokens of the v4 Small text tokenizer (see token_split.py).
@@ -821,6 +822,7 @@ class InferenceRuntime:
             dtype=codec_dtype,
             deterministic_encode=bool(key.codec_deterministic_encode),
             deterministic_decode=bool(key.codec_deterministic_decode),
+            safe_weights_only=bool(key.codec_safe_weights_only),
         )
         if model_cfg.latent_dim != codec.latent_dim:
             raise ValueError(
