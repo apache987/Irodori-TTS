@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,6 +11,29 @@ import torchaudio
 from huggingface_hub import hf_hub_download
 
 _CODEC_DEFAULT = object()
+
+
+def _load_dacvae_weights_safely(model_cls, location: str):
+    """Load a DACVAE weights file without allowing arbitrary pickle globals."""
+    payload = torch.load(location, map_location="cpu", weights_only=True)
+    if not isinstance(payload, Mapping):
+        raise ValueError("DACVAE weights must contain a mapping payload")
+
+    metadata = payload.get("metadata")
+    state_dict = payload.get("state_dict")
+    if not isinstance(metadata, Mapping) or not isinstance(state_dict, Mapping):
+        raise ValueError("DACVAE weights must contain metadata and state_dict mappings")
+
+    kwargs = metadata.get("kwargs")
+    if not isinstance(kwargs, Mapping):
+        raise ValueError("DACVAE metadata must contain a kwargs mapping")
+
+    class_keys = set(inspect.signature(model_cls).parameters)
+    model_kwargs = {key: value for key, value in kwargs.items() if key in class_keys}
+    model = model_cls(**model_kwargs)
+    model.load_state_dict(state_dict, strict=False)
+    model.metadata = dict(metadata)
+    return model
 
 
 def patchify_latent(latent: torch.Tensor, patch_size: int) -> torch.Tensor:
@@ -54,6 +79,7 @@ class DACVAECodec:
         deterministic_encode: bool = True,
         deterministic_decode: bool = True,
         normalize_db: float | None = -16.0,
+        safe_weights_only: bool = False,
     ) -> DACVAECodec:
         # Prefer installed package; fallback to local clone at ../dacvae.
         try:
@@ -72,10 +98,14 @@ class DACVAECodec:
                 location = hf_hub_download(repo_id=location, filename="weights.pth")
                 print(f"[codec] dacvae: hf://{repo_id} -> {location}", flush=True)
             except Exception:
-                # Let DACVAE.load surface a clearer error if this is not a valid path/repo.
+                # Let the selected loader surface a clearer invalid path/repo error.
                 pass
 
-        model = DACVAE.load(location).eval().to(device)
+        if safe_weights_only:
+            model = _load_dacvae_weights_safely(DACVAE, location)
+        else:
+            model = DACVAE.load(location)
+        model = model.eval().to(device)
         if dtype is not None:
             model = model.to(dtype=dtype)
 

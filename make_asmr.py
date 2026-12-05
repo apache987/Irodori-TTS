@@ -37,6 +37,8 @@ DEFAULT_CAPTION = (
     "ゆっくり、静かで親密な雰囲気"
 )
 DEFAULT_CHECKPOINT = "Aratako/Irodori-TTS-v4.1-Small"
+DEFAULT_CODEC_REPO = "Aratako/Semantic-DACVAE-Japanese-32dim"
+DEFAULT_CODEC_REVISION = "47376ee24834d7a05a48ebabfe3cde29b3c5e214"
 DEFAULT_SEED = 1234
 DEFAULT_AZIMUTH = 80.0  # 度。右耳は +、左耳は -
 DEFAULT_GAP = 1.0  # 文と文の間の無音 (秒)
@@ -60,6 +62,8 @@ def parse_script(path: Path) -> list[dict]:
 
 
 def build_runtime():
+    from huggingface_hub import hf_hub_download
+
     from irodori_tts.inference_runtime import (
         InferenceRuntime,
         RuntimeKey,
@@ -68,17 +72,23 @@ def build_runtime():
     )
 
     checkpoint_path = download_hf_checkpoint(DEFAULT_CHECKPOINT)
+    codec_path = hf_hub_download(
+        repo_id=DEFAULT_CODEC_REPO,
+        filename="weights.pth",
+        revision=DEFAULT_CODEC_REVISION,
+    )
     device = default_runtime_device()
     runtime = InferenceRuntime.from_key(
         RuntimeKey(
             checkpoint=checkpoint_path,
             model_device=device,
-            codec_repo="Aratako/Semantic-DACVAE-Japanese-32dim",
+            codec_repo=codec_path,
             model_precision="fp32",
             codec_device=device,
             codec_precision="fp32",
             codec_deterministic_encode=True,
             codec_deterministic_decode=True,
+            codec_safe_weights_only=True,
             compile_model=False,
             compile_dynamic=False,
             split_rare_tokens=True,
@@ -227,6 +237,7 @@ def main() -> None:
     import numpy as np
     import torch
     import torchaudio
+
     from irodori_tts.inference_runtime import save_wav
 
     stereo_chunks: list[np.ndarray] = []
@@ -257,7 +268,7 @@ def main() -> None:
 
     stereo_seq: list[np.ndarray] = []
     mono_seq: list[np.ndarray] = []
-    for i, (st, mo) in enumerate(zip(stereo_chunks, mono_chunks)):
+    for i, (st, mo) in enumerate(zip(stereo_chunks, mono_chunks, strict=True)):
         if i > 0:
             stereo_seq.append(gap_stereo)
             mono_seq.append(gap)
@@ -291,6 +302,8 @@ def main() -> None:
         "caption": args.caption,
         "seed": args.seed,
         "checkpoint": DEFAULT_CHECKPOINT,
+        "codec_repo": DEFAULT_CODEC_REPO,
+        "codec_revision": DEFAULT_CODEC_REVISION,
         "azimuth_deg": args.azimuth,
         "gap_sec": args.gap,
         "binaural": "pseudo (ITD + ILD + far-ear lowpass)",
