@@ -222,3 +222,6 @@ data/
 
 script_output/
 script.txt
+
+# Local Codex/Orca workflow rule
+.cursor/rules/pull-request-confirmation.mdc
